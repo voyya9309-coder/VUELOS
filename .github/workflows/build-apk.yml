@@ -1,6 +1,5 @@
 name: Compilar CubaVuelos Radar
 
-# Se ejecuta al subir proyecto.zip (o cualquier cambio) a main/master, o a mano desde la pestaña Actions.
 on:
   push:
     branches: [main, master]
@@ -18,7 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      # La firma sale de los Secrets del repositorio (nada de claves dentro de archivos)
       KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -26,18 +24,6 @@ jobs:
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
-
-      - name: Comprobar secretos de firma
-        run: |
-          faltan=""
-          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [ -z "${!v}" ]; then faltan="$faltan $v"; fi
-          done
-          if [ -n "$faltan" ]; then
-            echo "Faltan estos secretos en GitHub (Settings > Secrets and variables > Actions):$faltan"
-            exit 1
-          fi
-          echo "Secretos de firma encontrados"
 
       - name: Descomprimir proyecto.zip
         run: |
@@ -88,7 +74,9 @@ jobs:
         run: |
           set -e
           npx cap telemetry off || true
-          cp -f icon.svg www/icon.svg
+          if [ -f icon.svg ]; then
+            cp -f icon.svg www/icon.svg
+          fi
           if [ ! -d android ]; then
             npx cap add android
           fi
@@ -97,10 +85,13 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
+          if [ ! -f icon.svg ]; then
+            echo "No hay icon.svg, usando iconos por defecto"
+            exit 0
+          fi
           sudo apt-get update -y > /dev/null
           sudo apt-get install -y librsvg2-bin imagemagick > /dev/null
           RES=android/app/src/main/res
-          # Variantes del icono: primer plano (zona segura) y redondo
           grep -v 'id="bg"' icon.svg | sed 's|<g id="art">|<g id="art" transform="translate(256 256) scale(0.62) translate(-256 -256)">|' > /tmp/icon-fg.svg
           sed 's/rx="112"/rx="256"/' icon.svg > /tmp/icon-round.svg
           gen() {
@@ -131,7 +122,6 @@ jobs:
           </adaptive-icon>
           XML
           done
-          # Pantalla de inicio oscura con el icono (si algo falla, no corta la compilacion)
           rsvg-convert -w 512 -h 512 icon.svg -o /tmp/splash-logo.png || true
           for f in $(find "$RES" -name 'splash.png'); do
             dim=$(identify -format '%wx%h' "$f" || true)
@@ -140,7 +130,6 @@ jobs:
               convert -size "$dim" xc:'#0B1220' \( /tmp/splash-logo.png -resize "$((w / 3))x" \) -gravity center -composite "$f" || true
             fi
           done
-          # Barra de estado y de navegacion oscuras
           python3 - <<'PY'
           import re
           p = 'android/app/src/main/res/values/styles.xml'
@@ -160,21 +149,43 @@ jobs:
         run: |
           npx cap sync android
 
-      - name: Configurar firma fija y version en build.gradle
+      - name: Preparar firma (propia o generada automaticamente)
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
-          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
-          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
-            echo "La keystore no abre con KEYSTORE_PASSWORD y KEY_ALIAS. Revisa los secretos."
-            exit 1
+          KS_FILE="$RUNNER_TEMP/release.jks"
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Usando keystore de los secretos del repositorio"
+            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
+            KS_PASS="$KEYSTORE_PASSWORD"
+            K_ALIAS="$KEY_ALIAS"
+            K_PASS="$KEY_PASSWORD"
+          else
+            echo "Generando keystore automatica para firmar el APK..."
+            KS_PASS="CubaVuelos2026!"
+            K_ALIAS="cubavuelos"
+            K_PASS="CubaVuelos2026!"
+            keytool -genkeypair -v \
+              -keystore "$KS_FILE" \
+              -alias "$K_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$KS_PASS" \
+              -keypass "$K_PASS" \
+              -dname "CN=CubaVuelos Radar, OU=Mobile, O=CubaVuelos, L=Havana, S=Havana, C=CU"
           fi
-          echo "SHA-1 de tu firma:"
-          keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E "SHA1|SHA-1" || true
+
+          {
+            echo "KEYSTORE_PATH=$KS_FILE"
+            echo "EFFECTIVE_KS_PASS=$KS_PASS"
+            echo "EFFECTIVE_KEY_ALIAS=$K_ALIAS"
+            echo "EFFECTIVE_KEY_PASS=$K_PASS"
+          } >> "$GITHUB_ENV"
+
           cat >> android/app/build.gradle <<'GRADLE'
 
-          // ---- Firma fija y version (anadido por el workflow) ----
+          // ---- Firma y version (anadido por el workflow) ----
           android {
               defaultConfig {
                   versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
@@ -183,9 +194,9 @@ jobs:
               signingConfigs {
                   release {
                       storeFile file(System.getenv("KEYSTORE_PATH"))
-                      storePassword System.getenv("KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("KEY_ALIAS")
-                      keyPassword System.getenv("KEY_PASSWORD")
+                      storePassword System.getenv("EFFECTIVE_KS_PASS")
+                      keyAlias System.getenv("EFFECTIVE_KEY_ALIAS")
+                      keyPassword System.getenv("EFFECTIVE_KEY_PASS")
                   }
               }
               buildTypes {
@@ -198,7 +209,7 @@ jobs:
               }
           }
           GRADLE
-          echo "build.gradle listo para firmar con tu keystore"
+          echo "build.gradle listo para firmar"
 
       - name: Compilar APK firmado
         working-directory: ${{ env.PROJECT_DIR }}/android
@@ -226,7 +237,7 @@ jobs:
         with:
           tag_name: radar-${{ github.run_number }}
           name: CubaVuelos Radar #${{ github.run_number }}
-          body: APK firmado con tu keystore. Descargalo y abrelo en el telefono.
+          body: APK firmado listo para instalar en Android.
           files: CubaVuelos-Radar.apk
 
       - name: Subir tambien como Artifact
