@@ -1,0 +1,237 @@
+name: Compilar CubaVuelos Radar
+
+# Se ejecuta al subir proyecto.zip (o cualquier cambio) a main/master, o a mano desde la pestaña Actions.
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cubavuelos-radar
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # La firma sale de los Secrets del repositorio (nada de claves dentro de archivos)
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Comprobar secretos de firma
+        run: |
+          faltan=""
+          for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then faltan="$faltan $v"; fi
+          done
+          if [ -n "$faltan" ]; then
+            echo "Faltan estos secretos en GitHub (Settings > Secrets and variables > Actions):$faltan"
+            exit 1
+          fi
+          echo "Secretos de firma encontrados"
+
+      - name: Descomprimir proyecto.zip
+        run: |
+          set -e
+          if [ ! -f proyecto.zip ]; then
+            echo "No encuentro proyecto.zip en la raiz del repositorio"
+            exit 1
+          fi
+          rm -rf app_build
+          mkdir app_build
+          unzip -q -o proyecto.zip -d app_build
+          PJ=$(find app_build -maxdepth 3 -name package.json -not -path '*/node_modules/*' | head -n 1)
+          if [ -z "$PJ" ]; then
+            echo "El zip no contiene package.json"
+            exit 1
+          fi
+          DIR=$(dirname "$PJ")
+          echo "Proyecto en $DIR"
+          echo "PROJECT_DIR=$DIR" >> "$GITHUB_ENV"
+
+      - name: Instalar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Instalar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Android SDK (licencias)
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          mkdir -p "$SDK/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\n8933bad161af4178b1185d1a37fbf41ea5269c55\nd56f5187479451eabf01fb78af6dfcb131a6481e\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK/licenses/android-sdk-license"
+          printf "\n84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK/licenses/android-sdk-preview-license"
+          echo "Licencias aceptadas en $SDK"
+
+      - name: Instalar dependencias (npm)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          npm install --no-audit --no-fund
+
+      - name: Crear proyecto Android (Capacitor)
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+          npx cap telemetry off || true
+          cp -f icon.svg www/icon.svg
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Generar iconos y pantalla de inicio desde icon.svg
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+          sudo apt-get update -y > /dev/null
+          sudo apt-get install -y librsvg2-bin imagemagick > /dev/null
+          RES=android/app/src/main/res
+          # Variantes del icono: primer plano (zona segura) y redondo
+          grep -v 'id="bg"' icon.svg | sed 's|<g id="art">|<g id="art" transform="translate(256 256) scale(0.62) translate(-256 -256)">|' > /tmp/icon-fg.svg
+          sed 's/rx="112"/rx="256"/' icon.svg > /tmp/icon-round.svg
+          gen() {
+            d="$RES/mipmap-$1"
+            mkdir -p "$d"
+            rsvg-convert -w "$2" -h "$2" icon.svg -o "$d/ic_launcher.png"
+            rsvg-convert -w "$2" -h "$2" /tmp/icon-round.svg -o "$d/ic_launcher_round.png"
+            rsvg-convert -w "$3" -h "$3" /tmp/icon-fg.svg -o "$d/ic_launcher_foreground.png"
+          }
+          gen mdpi 48 108
+          gen hdpi 72 162
+          gen xhdpi 96 216
+          gen xxhdpi 144 324
+          gen xxxhdpi 192 432
+          mkdir -p "$RES/values" "$RES/mipmap-anydpi-v26"
+          cat > "$RES/values/ic_launcher_background.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#0B2B4F</color>
+          </resources>
+          XML
+          for n in ic_launcher ic_launcher_round; do
+            cat > "$RES/mipmap-anydpi-v26/$n.xml" <<'XML'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background"/>
+              <foreground android:drawable="@mipmap/ic_launcher_foreground"/>
+          </adaptive-icon>
+          XML
+          done
+          # Pantalla de inicio oscura con el icono (si algo falla, no corta la compilacion)
+          rsvg-convert -w 512 -h 512 icon.svg -o /tmp/splash-logo.png || true
+          for f in $(find "$RES" -name 'splash.png'); do
+            dim=$(identify -format '%wx%h' "$f" || true)
+            w=${dim%x*}
+            if [ -n "$w" ]; then
+              convert -size "$dim" xc:'#0B1220' \( /tmp/splash-logo.png -resize "$((w / 3))x" \) -gravity center -composite "$f" || true
+            fi
+          done
+          # Barra de estado y de navegacion oscuras
+          python3 - <<'PY'
+          import re
+          p = 'android/app/src/main/res/values/styles.xml'
+          try:
+              s = open(p, encoding='utf-8').read()
+              if 'statusBarColor' not in s:
+                  s = re.sub(r'(<style name="AppTheme\.NoActionBar"[^>]*>)',
+                             r'\1\n        <item name="android:statusBarColor">#0B1220</item>\n        <item name="android:navigationBarColor">#0B1220</item>', s, count=1)
+                  open(p, 'w', encoding='utf-8').write(s)
+              print('estilos actualizados')
+          except Exception as e:
+              print('estilos omitidos:', e)
+          PY
+
+      - name: Sincronizar Capacitor
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          npx cap sync android
+
+      - name: Configurar firma fija y version en build.gradle
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: |
+          set -e
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "La keystore no abre con KEYSTORE_PASSWORD y KEY_ALIAS. Revisa los secretos."
+            exit 1
+          fi
+          echo "SHA-1 de tu firma:"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E "SHA1|SHA-1" || true
+          cat >> android/app/build.gradle <<'GRADLE'
+
+          // ---- Firma fija y version (anadido por el workflow) ----
+          android {
+              defaultConfig {
+                  versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
+                  versionName "1.0." + (System.getenv("VERSION_CODE") ?: "1")
+              }
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("KEYSTORE_PATH"))
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+                  debug {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
+          echo "build.gradle listo para firmar con tu keystore"
+
+      - name: Compilar APK firmado
+        working-directory: ${{ env.PROJECT_DIR }}/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verificar firma y preparar APK
+        run: |
+          set -e
+          APK=$(find "$PROJECT_DIR/android/app/build/outputs/apk/release" -name '*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "No se genero ningun APK"
+            exit 1
+          fi
+          APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK" | grep -E "SHA-1|SHA-256" || true
+          cp "$APK" CubaVuelos-Radar.apk
+          ls -la CubaVuelos-Radar.apk
+
+      - name: Publicar en Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: radar-${{ github.run_number }}
+          name: CubaVuelos Radar #${{ github.run_number }}
+          body: APK firmado con tu keystore. Descargalo y abrelo en el telefono.
+          files: CubaVuelos-Radar.apk
+
+      - name: Subir tambien como Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CubaVuelos-Radar-apk
+          path: CubaVuelos-Radar.apk
+          if-no-files-found: error
