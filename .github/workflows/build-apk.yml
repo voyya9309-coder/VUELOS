@@ -1,5 +1,6 @@
-name: Compilar CubaVuelos Radar
+name: Compilar CubaVuelos Radar (APK firmado para Apklis)
 
+# Se ejecuta al subir proyecto.zip (o cualquier cambio) a main/master, o a mano desde la pestaña Actions.
 on:
   push:
     branches: [main, master]
@@ -17,10 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+      # ATENCION: este archivo lleva tu firma. Usalo SOLO en un repositorio PRIVADO.
+      # Si algun dia creas los Secrets en GitHub (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD), esos mandan.
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || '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' }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'qRiqkAWRrsdZAcART9qI' }}
+      KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'apklis' }}
+      KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'qRiqkAWRrsdZAcART9qI' }}
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
@@ -28,13 +31,16 @@ jobs:
       - name: Descomprimir proyecto.zip
         run: |
           set -e
-          if [ ! -f proyecto.zip ]; then
-            echo "No encuentro proyecto.zip en la raiz del repositorio"
+          ZIP=proyecto.zip
+          if [ ! -f "$ZIP" ]; then ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true); fi
+          if [ -z "$ZIP" ]; then
+            echo "No encuentro ningun .zip en la raiz del repositorio"
             exit 1
           fi
+          echo "Usando $ZIP"
           rm -rf app_build
           mkdir app_build
-          unzip -q -o proyecto.zip -d app_build
+          unzip -q -o "$ZIP" -d app_build
           PJ=$(find app_build -maxdepth 3 -name package.json -not -path '*/node_modules/*' | head -n 1)
           if [ -z "$PJ" ]; then
             echo "El zip no contiene package.json"
@@ -74,9 +80,7 @@ jobs:
         run: |
           set -e
           npx cap telemetry off || true
-          if [ -f icon.svg ]; then
-            cp -f icon.svg www/icon.svg
-          fi
+          cp -f icon.svg www/icon.svg
           if [ ! -d android ]; then
             npx cap add android
           fi
@@ -85,13 +89,10 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
-          if [ ! -f icon.svg ]; then
-            echo "No hay icon.svg, usando iconos por defecto"
-            exit 0
-          fi
           sudo apt-get update -y > /dev/null
           sudo apt-get install -y librsvg2-bin imagemagick > /dev/null
           RES=android/app/src/main/res
+          # Variantes del icono: primer plano (zona segura) y redondo
           grep -v 'id="bg"' icon.svg | sed 's|<g id="art">|<g id="art" transform="translate(256 256) scale(0.62) translate(-256 -256)">|' > /tmp/icon-fg.svg
           sed 's/rx="112"/rx="256"/' icon.svg > /tmp/icon-round.svg
           gen() {
@@ -122,6 +123,7 @@ jobs:
           </adaptive-icon>
           XML
           done
+          # Pantalla de inicio oscura con el icono (si algo falla, no corta la compilacion)
           rsvg-convert -w 512 -h 512 icon.svg -o /tmp/splash-logo.png || true
           for f in $(find "$RES" -name 'splash.png'); do
             dim=$(identify -format '%wx%h' "$f" || true)
@@ -130,6 +132,7 @@ jobs:
               convert -size "$dim" xc:'#0B1220' \( /tmp/splash-logo.png -resize "$((w / 3))x" \) -gravity center -composite "$f" || true
             fi
           done
+          # Barra de estado y de navegacion oscuras
           python3 - <<'PY'
           import re
           p = 'android/app/src/main/res/values/styles.xml'
@@ -149,43 +152,21 @@ jobs:
         run: |
           npx cap sync android
 
-      - name: Preparar firma (propia o generada automaticamente)
+      - name: Configurar firma fija y version en build.gradle
         working-directory: ${{ env.PROJECT_DIR }}
         run: |
           set -e
-          KS_FILE="$RUNNER_TEMP/release.jks"
-          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
-            echo "Usando keystore de los secretos del repositorio"
-            echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KS_FILE"
-            KS_PASS="$KEYSTORE_PASSWORD"
-            K_ALIAS="$KEY_ALIAS"
-            K_PASS="$KEY_PASSWORD"
-          else
-            echo "Generando keystore automatica para firmar el APK..."
-            KS_PASS="CubaVuelos2026!"
-            K_ALIAS="cubavuelos"
-            K_PASS="CubaVuelos2026!"
-            keytool -genkeypair -v \
-              -keystore "$KS_FILE" \
-              -alias "$K_ALIAS" \
-              -keyalg RSA \
-              -keysize 2048 \
-              -validity 10000 \
-              -storepass "$KS_PASS" \
-              -keypass "$K_PASS" \
-              -dname "CN=CubaVuelos Radar, OU=Mobile, O=CubaVuelos, L=Havana, S=Havana, C=CU"
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          if ! keytool -list -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "La keystore no abre con KEYSTORE_PASSWORD y KEY_ALIAS. Revisa los secretos."
+            exit 1
           fi
-
-          {
-            echo "KEYSTORE_PATH=$KS_FILE"
-            echo "EFFECTIVE_KS_PASS=$KS_PASS"
-            echo "EFFECTIVE_KEY_ALIAS=$K_ALIAS"
-            echo "EFFECTIVE_KEY_PASS=$K_PASS"
-          } >> "$GITHUB_ENV"
-
+          echo "SHA-1 de tu firma:"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" 2>/dev/null | grep -E "SHA1|SHA-1" || true
           cat >> android/app/build.gradle <<'GRADLE'
 
-          // ---- Firma y version (anadido por el workflow) ----
+          // ---- Firma fija y version (anadido por el workflow) ----
           android {
               defaultConfig {
                   versionCode Integer.parseInt(System.getenv("VERSION_CODE") ?: "1")
@@ -194,9 +175,9 @@ jobs:
               signingConfigs {
                   release {
                       storeFile file(System.getenv("KEYSTORE_PATH"))
-                      storePassword System.getenv("EFFECTIVE_KS_PASS")
-                      keyAlias System.getenv("EFFECTIVE_KEY_ALIAS")
-                      keyPassword System.getenv("EFFECTIVE_KEY_PASS")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
                   }
               }
               buildTypes {
@@ -209,7 +190,7 @@ jobs:
               }
           }
           GRADLE
-          echo "build.gradle listo para firmar"
+          echo "build.gradle listo para firmar con tu keystore"
 
       - name: Compilar APK firmado
         working-directory: ${{ env.PROJECT_DIR }}/android
@@ -230,19 +211,24 @@ jobs:
           APKSIGNER=$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           "$APKSIGNER" verify --print-certs "$APK" | grep -E "SHA-1|SHA-256" || true
           cp "$APK" CubaVuelos-Radar.apk
-          ls -la CubaVuelos-Radar.apk
+          rsvg-convert -w 512 -h 512 "$PROJECT_DIR/icon.svg" -o Icono-Apklis-512.png
+          ls -la CubaVuelos-Radar.apk Icono-Apklis-512.png
 
       - name: Publicar en Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: radar-${{ github.run_number }}
           name: CubaVuelos Radar #${{ github.run_number }}
-          body: APK firmado listo para instalar en Android.
-          files: CubaVuelos-Radar.apk
+          body: APK firmado con tu keystore apklis, listo para subir a Apklis. Incluye el icono de 512x512 para la ficha.
+          files: |
+            CubaVuelos-Radar.apk
+            Icono-Apklis-512.png
 
       - name: Subir tambien como Artifact
         uses: actions/upload-artifact@v4
         with:
           name: CubaVuelos-Radar-apk
-          path: CubaVuelos-Radar.apk
+          path: |
+            CubaVuelos-Radar.apk
+            Icono-Apklis-512.png
           if-no-files-found: error
